@@ -1,0 +1,86 @@
+def predict_external_image(model, image_path="cat.jpg"):
+    model.eval()
+
+    # 1. Load image
+    image = Image.open(image_path).convert("RGB")
+
+    # Keep original image only for display
+    original_image = image.copy()
+
+    # 2. Apply the SAME preprocessing used during training
+    image = image.resize(IMAGE_SIZE, Image.BILINEAR)
+
+    image_np = np.asarray(image, dtype=np.float32) / 255.0
+
+    image_tensor = (
+        torch.from_numpy(image_np)
+        .permute(2, 0, 1)
+        .contiguous()
+    )
+
+    # Add batch dimension: [3, H, W] -> [1, 3, H, W]
+    input_tensor = image_tensor.unsqueeze(0).to(DEVICE)
+
+    # 3. Prediction
+    with torch.no_grad():
+        seg_logits, clf_logits = model(input_tensor)
+
+    # Segmentation prediction
+    pred_mask = torch.argmax(
+        seg_logits[0],
+        dim=0
+    ).cpu().numpy()
+
+    # Classification prediction
+    probabilities = torch.softmax(clf_logits[0], dim=0)
+
+    pred_label = torch.argmax(probabilities).item()
+    confidence = probabilities[pred_label].item()
+
+    # Fix variable name from 'class_names' to 'CLASS_NAMES' to match global config
+    pred_name = CLASS_NAMES[pred_label]
+
+    # 4. Visualization
+    display_image = image_tensor.permute(1, 2, 0).numpy()
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+    axes[0].imshow(original_image)
+    axes[0].set_title("Faculty Provided Image")
+    axes[0].axis("off")
+
+    axes[1].imshow(display_image)
+
+    pred_overlay = np.ma.masked_where(
+        pred_mask == 0,
+        pred_mask
+    )
+
+    axes[1].imshow(
+        pred_overlay,
+        alpha=0.45,
+        cmap="spring",
+        vmin=0,
+        vmax=1
+    )
+
+    axes[1].set_title("Predicted Segmentation")
+    axes[1].axis("off")
+
+    fig.suptitle(
+        f"Predicted Class: {pred_name}\n"
+        f"Confidence: {confidence:.2%}",
+        fontsize=14
+    )
+
+    plt.tight_layout()
+    plt.show()
+
+    return {
+        "predicted_class": pred_name,
+        "confidence": confidence
+    }
+
+# Call the function to display the result for your uploaded file
+external_result = predict_external_image(model, "cat.jpg")
+print(external_result)
